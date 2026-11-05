@@ -1,5 +1,9 @@
 import Feather from "@react-native-vector-icons/feather";
-import { useFocusEffect } from "@react-navigation/native";
+import {
+  StackActions,
+  TabActions,
+  useFocusEffect,
+} from "@react-navigation/native";
 import React, {
   useContext,
   useEffect,
@@ -29,7 +33,7 @@ import { useDebouncedEffect } from "../utils/debounce";
 import KeyStore from "../utils/KeyStore";
 import { PageTypeToNavName } from "../utils/PageTypeToNavName";
 import RedditURL, { PageType } from "../utils/RedditURL";
-import { getOriginStack, pushOnOriginTab } from "../utils/searchOrigin";
+import { getSearchOrigin } from "../utils/searchOrigin";
 
 const RECENT_SEARCHES_KEY = "recentSearches";
 const MAX_RECENT_SEARCHES = 8;
@@ -37,8 +41,7 @@ const MAX_YOUR_SUBREDDIT_MATCHES = 5;
 
 /**
  * Search acts like a modal over the tab it was opened from: whatever is picked
- * opens on that tab's stack, except full search results, which stay on the Search tab
- * and send what's picked from them to that tab too (see useURLNavigation).
+ * opens on that tab's stack, and the Search tab never goes deeper than this.
  */
 export default function SearchPage({
   navigation,
@@ -61,7 +64,12 @@ export default function SearchPage({
   const lowerQuery = trimmedQuery.toLowerCase();
   const recentSearches: string[] = JSON.parse(recentSearchesJSON ?? "[]");
 
-  const originStack = getOriginStack()?.getState();
+  const tabs = navigation.getParent();
+  // Looked up on use, as the header search bar holds an older closure
+  const getOriginStack = () =>
+    tabs?.getState().routes.find((route) => route.name === getSearchOrigin())
+      ?.state;
+  const originStack = getOriginStack();
 
   const openURL = async (link: string) => {
     const redditURL = (
@@ -76,9 +84,16 @@ export default function SearchPage({
       return;
     }
     const screen = PageTypeToNavName[pageType] as URLRoutes;
-    if (screen === "SearchResultsPage" || !pushOnOriginTab(screen, url)) {
+    const targetStack = getOriginStack();
+    if (!tabs || !targetStack?.key) {
       navigation.push(screen, { url });
+      return;
     }
+    tabs.dispatch(TabActions.jumpTo(getSearchOrigin()));
+    tabs.dispatch({
+      ...StackActions.push(screen, { url }),
+      target: targetStack.key,
+    });
   };
 
   const search = (text: string) => {
